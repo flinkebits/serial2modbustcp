@@ -33,6 +33,9 @@ Die Abhängigkeiten werden über `requirements.txt` und `pip` verwaltet:
   Holding-Register. Die Obergrenze schützt die Anwendung vor inkompatiblen
   API-Änderungen neuerer PyModbus-Versionen.
 
+- **psycopg[binary] >= 3.2, < 4**  
+  PostgreSQL-Protokoll (libpq) für den Dienst `modbus2neon`.
+
 Die Abhängigkeiten sind nicht durch eine Lock-Datei vollständig reproduzierbar
 festgeschrieben.
 
@@ -41,6 +44,8 @@ festgeschrieben.
 - **IEC 62056-21 / D0** für die Kommunikation mit dem Stromzähler
 - **OBIS-Kennzahlen** zur Identifikation der Messwerte
 - **Modbus TCP** zur Bereitstellung der Messwerte im Netzwerk
+- **PostgreSQL** auf Neon für die Viertelstundenwerte (`messgroesse`, `messung`)
+- **SQLite** als lokaler Spool, falls Neon nicht erreichbar ist
 - **JSON** für die lokale Konfiguration und das OBIS-Register-Mapping
 - Messwerte werden skaliert und auf jeweils zwei 16-Bit-Holding-Register
   verteilt.
@@ -59,19 +64,26 @@ Der Modbus-Server läuft in einem Hintergrund-Thread. Der Hauptthread liest in
 einer Schleife die Zählerdaten und schreibt sie in den gemeinsamen
 Modbus-Kontext.
 
+`modbus2neon.py` läuft als zweiter Prozess. Er liest die Holding-Register des
+Gateways per Modbus TCP und schreibt zur Mitte jeder Viertelstunde einen
+Schnappschuss nach Neon. Vor dem Versand liegt jeder Satz in einer lokalen
+SQLite-Datei und bleibt dort, bis der Commit bestätigt ist.
+
 `test/modbus_live_test.py` ist ein eigenständiger Modbus-TCP-Testclient. Er
 verwendet nur die Python-Standardbibliothek und kann daher ohne das Virtual
-Environment des Gateways ausgeführt werden.
+Environment des Gateways ausgeführt werden. `test/test_modbus2neon.py` prüft
+Periodengrenzen, die Register-Dekodierung und den Spool ohne Neon.
 
 ## Installation und Betrieb
 
 - **Linux** als Zielplattform
 - **Bash**-Installationsskript (`install.sh`)
 - Installation unter `/opt/serial2modbustcp`
-- Konfiguration unter `/etc/serial2modbustcp/config.json`
+- Konfiguration unter `/etc/serial2modbustcp/config.json` (Zaehler) und
+  `/etc/serial2modbustcp/modbus2neon.json` (Instanz und Viertelstundenwerte)
 - Eigener Systembenutzer `modbus` mit Zugriff über die Gruppe `dialout`
 - **systemd** für Autostart, Neustart bei Fehlern und Protokollierung über das
-  Journal
+  Journal (`serial2modbustcp.service` und `modbus2neon.service`)
 - systemd-Härtung unter anderem mit `NoNewPrivileges`, `ProtectSystem`,
   `ProtectHome` und Einschränkungen für Kernel- und Namespace-Zugriffe
 

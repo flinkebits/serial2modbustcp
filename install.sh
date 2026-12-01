@@ -7,6 +7,9 @@ readonly SERVICE_USER="modbus"
 readonly SERVICE_GROUP="dialout"
 readonly SERVICE_NAME="serial2modbustcp.service"
 readonly SERVICE_FILE="/etc/systemd/system/$SERVICE_NAME"
+readonly NEON_SERVICE_NAME="modbus2neon.service"
+readonly NEON_SERVICE_FILE="/etc/systemd/system/$NEON_SERVICE_NAME"
+readonly SPOOL_DIR="/var/lib/serial2modbustcp"
 readonly USER_MARKER="$INSTALL_DIR/.service-user-created"
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -14,13 +17,13 @@ usage() {
     cat <<EOF
 Verwendung: $(basename "$0") [OPTION]
 
-Ohne Option wird serial2modbustcp installiert oder aktualisiert.
+Ohne Option werden serial2modbustcp und modbus2neon installiert oder aktualisiert.
 
 Optionen:
   -u  Deinstalliert Anwendung und systemd-Dienst
   -h  Zeigt diese Hilfe
 
-Bei der Deinstallation bleibt $CONFIG_DIR erhalten.
+Bei der Deinstallation bleiben $CONFIG_DIR und $SPOOL_DIR erhalten.
 Der Service-Benutzer wird nur entfernt, wenn dieses Skript ihn angelegt hat.
 EOF
 }
@@ -58,9 +61,14 @@ install_gateway() {
 
     for required_file in \
         serial2modbustcp.py \
+        modbus2neon.py \
+        schema.sql \
         requirements.txt \
         config.json.example \
-        "$SERVICE_NAME"; do
+        modbus2neon.json.example \
+        neon.env.example \
+        "$SERVICE_NAME" \
+        "$NEON_SERVICE_NAME"; do
         if [[ ! -f "$SCRIPT_DIR/$required_file" ]]; then
             echo "Fehler: Installationsdatei fehlt: $SCRIPT_DIR/$required_file" >&2
             exit 1
@@ -84,6 +92,8 @@ install_gateway() {
 
     echo "Installiere Anwendungsdateien"
     run_as_root install -m 0644 "$SCRIPT_DIR/serial2modbustcp.py" "$INSTALL_DIR/"
+    run_as_root install -m 0644 "$SCRIPT_DIR/modbus2neon.py" "$INSTALL_DIR/"
+    run_as_root install -m 0644 "$SCRIPT_DIR/schema.sql" "$INSTALL_DIR/"
     run_as_root install -m 0644 "$SCRIPT_DIR/requirements.txt" "$INSTALL_DIR/"
 
     if [[ ! -x "$INSTALL_DIR/venv/bin/python" ]]; then
@@ -108,31 +118,56 @@ install_gateway() {
         run_as_root chmod 0644 "$CONFIG_DIR/config.json"
     fi
 
+    if [[ ! -f "$CONFIG_DIR/modbus2neon.json" ]]; then
+        run_as_root install -m 0644 \
+            "$SCRIPT_DIR/modbus2neon.json.example" "$CONFIG_DIR/modbus2neon.json"
+        echo "Neon-Konfiguration unter $CONFIG_DIR/modbus2neon.json erstellt"
+        echo "Bitte instanz anpassen!"
+    else
+        echo "modbus2neon.json existiert bereits und bleibt unveraendert"
+    fi
+
+    if [[ ! -f "$CONFIG_DIR/neon.env" ]]; then
+        run_as_root install -m 0600 \
+            "$SCRIPT_DIR/neon.env.example" "$CONFIG_DIR/neon.env"
+        echo "Bitte DATABASE_URL in $CONFIG_DIR/neon.env setzen"
+    else
+        echo "neon.env existiert bereits und bleibt unveraendert"
+    fi
+
+    echo "Bereite Spool-Verzeichnis vor: $SPOOL_DIR"
+    run_as_root install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$SPOOL_DIR"
+
     # Der Dienst muss seine Programmdateien nur lesen und ausfuehren. Root als
     # Besitzer verhindert, dass ein kompromittierter Dienst sie veraendern kann.
     run_as_root chown -R root:root "$INSTALL_DIR"
 
-    echo "Installiere systemd-Dienst"
+    echo "Installiere systemd-Dienste"
     run_as_root install -m 0644 "$SCRIPT_DIR/$SERVICE_NAME" "$SERVICE_FILE"
+    run_as_root install -m 0644 "$SCRIPT_DIR/$NEON_SERVICE_NAME" "$NEON_SERVICE_FILE"
     run_as_root systemctl daemon-reload
-    run_as_root systemctl enable "$SERVICE_NAME"
+    run_as_root systemctl enable "$SERVICE_NAME" "$NEON_SERVICE_NAME"
 
     # Eine laufende Installation wird aktualisiert, aber ein gestoppter Dienst
     # wird nicht unerwartet gestartet.
-    if run_as_root systemctl is-active --quiet "$SERVICE_NAME"; then
-        echo "Starte laufenden Dienst mit der neuen Version neu"
-        run_as_root systemctl restart "$SERVICE_NAME"
-    fi
+    for service_name in "$SERVICE_NAME" "$NEON_SERVICE_NAME"; do
+        if run_as_root systemctl is-active --quiet "$service_name"; then
+            echo "Starte laufenden Dienst mit der neuen Version neu: $service_name"
+            run_as_root systemctl restart "$service_name"
+        fi
+    done
 
     echo
     echo "=== Installation abgeschlossen ==="
     echo
     echo "Naechste Schritte:"
-    echo "  1. Konfiguration anpassen:  sudo nano $CONFIG_DIR/config.json"
-    echo "  2. Dienst starten:          sudo systemctl start $SERVICE_NAME"
-    echo "  3. Status pruefen:          sudo systemctl status $SERVICE_NAME"
-    echo "  4. Logs anzeigen:           sudo journalctl -u $SERVICE_NAME -f"
-    echo "  5. Deinstallieren:          $0 -u"
+    echo "  1. Zaehler anpassen:        sudo nano $CONFIG_DIR/config.json"
+    echo "  2. Instanz setzen:          sudo nano $CONFIG_DIR/modbus2neon.json"
+    echo "  3. Neon-Verbindung setzen:  sudo nano $CONFIG_DIR/neon.env"
+    echo "  4. Dienste starten:         sudo systemctl start $SERVICE_NAME $NEON_SERVICE_NAME"
+    echo "  5. Status pruefen:          sudo systemctl status $SERVICE_NAME $NEON_SERVICE_NAME"
+    echo "  6. Logs anzeigen:           sudo journalctl -u $NEON_SERVICE_NAME -f"
+    echo "  7. Deinstallieren:          $0 -u"
 }
 
 uninstall_gateway() {
@@ -147,14 +182,23 @@ uninstall_gateway() {
         remove_service_user=true
     fi
 
-    if [[ -f "$SERVICE_FILE" ]]; then
-        echo "Stoppe und entferne systemd-Dienst"
-        run_as_root systemctl disable --now "$SERVICE_NAME" || true
-        run_as_root rm -f "$SERVICE_FILE"
+    local removed_service=false
+    local service_name
+    local service_file
+    for service_name in "$SERVICE_NAME" "$NEON_SERVICE_NAME"; do
+        service_file="/etc/systemd/system/$service_name"
+        if [[ -f "$service_file" ]]; then
+            echo "Stoppe und entferne systemd-Dienst: $service_name"
+            run_as_root systemctl disable --now "$service_name" || true
+            run_as_root rm -f "$service_file"
+            removed_service=true
+        fi
+    done
+    if [[ "$removed_service" == true ]]; then
         run_as_root systemctl daemon-reload
-        run_as_root systemctl reset-failed "$SERVICE_NAME" 2>/dev/null || true
+        run_as_root systemctl reset-failed "$SERVICE_NAME" "$NEON_SERVICE_NAME" 2>/dev/null || true
     else
-        echo "systemd-Dienst ist bereits entfernt"
+        echo "systemd-Dienste sind bereits entfernt"
     fi
 
     if [[ -d "$INSTALL_DIR" ]]; then
@@ -172,7 +216,7 @@ uninstall_gateway() {
 
     echo
     echo "=== Deinstallation abgeschlossen ==="
-    echo "Die Konfiguration wurde beibehalten: $CONFIG_DIR"
+    echo "Beibehalten: $CONFIG_DIR und $SPOOL_DIR"
 }
 
 mode="install"

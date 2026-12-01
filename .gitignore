@@ -163,3 +163,5 @@ cython_debug/
 
 # Lokale Konfiguration
 config.json
+modbus2neon.json
+neon.env

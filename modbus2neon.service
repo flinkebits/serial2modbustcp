@@ -1,0 +1,32 @@
+[Unit]
+Description=Modbus-TCP-Viertelstundenwerte nach Neon
+After=network-online.target serial2modbustcp.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=modbus
+Group=dialout
+ExecStart=/opt/serial2modbustcp/venv/bin/python /opt/serial2modbustcp/modbus2neon.py -c /etc/serial2modbustcp/modbus2neon.json
+WorkingDirectory=/opt/serial2modbustcp
+EnvironmentFile=/etc/serial2modbustcp/neon.env
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=modbus2neon
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/serial2modbustcp
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+
+[Install]
+WantedBy=multi-user.target
