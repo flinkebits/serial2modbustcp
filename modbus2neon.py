@@ -49,6 +49,14 @@ DEFAULT_TIMESERIES_OBIS = (
     {"code": "reactive_energy_export", "obis": "1-0:4.8.0", "art": "energy"},
     {"code": "reactive_power_import", "obis": "1-0:3.7.0", "art": "power"},
     {"code": "reactive_power_export", "obis": "1-0:4.7.0", "art": "power"},
+    {"code": "active_power_max_import_t1", "obis": "1-0:1.6.1", "art": "power"},
+    {"code": "active_power_max_import_t2", "obis": "1-0:1.6.2", "art": "power"},
+    {"code": "active_power_max_export_t1", "obis": "1-0:2.6.1", "art": "power"},
+    {"code": "active_power_max_export_t2", "obis": "1-0:2.6.2", "art": "power"},
+    {"code": "active_power_cummax_import_t1", "obis": "1-0:1.2.1", "art": "power"},
+    {"code": "active_power_cummax_import_t2", "obis": "1-0:1.2.2", "art": "power"},
+    {"code": "active_power_cummax_export_t1", "obis": "1-0:2.2.1", "art": "power"},
+    {"code": "active_power_cummax_export_t2", "obis": "1-0:2.2.2", "art": "power"},
 )
 
 

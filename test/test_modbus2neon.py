@@ -156,7 +156,7 @@ class SchedulerTest(unittest.TestCase):
 
 
 class ExampleConfigTest(unittest.TestCase):
-    def test_example_lists_the_eight_quantities(self):
+    def test_example_lists_the_default_quantities(self):
         path = Path(__file__).resolve().parent.parent / "modbus2neon.json.example"
         settings = neon.load_service_settings(path)
         self.assertEqual(settings.instanz, "ZA01")
@@ -171,11 +171,11 @@ class ExampleConfigTest(unittest.TestCase):
         self.assertEqual(by_obis["1-0:3.7.0"].register, 48)
         self.assertEqual(by_obis["1-0:1.7.0"].faktor, 1.0)
 
-    def test_missing_obis_list_uses_the_eight_defaults(self):
+    def test_missing_obis_list_uses_the_defaults(self):
         root = Path(__file__).resolve().parent.parent
         gateway = json.loads((root / "config.json.example").read_text(encoding="utf-8"))
         settings = neon.load_settings({"instanz": "HZ01"}, gateway)
-        self.assertEqual(len(settings.quantities), 8)
+        self.assertEqual(len(settings.quantities), 10)
         self.assertEqual(settings.instanz, "HZ01")
 
     def test_instanz_must_be_four_characters(self):
